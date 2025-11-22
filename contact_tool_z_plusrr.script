@@ -1,0 +1,93 @@
+def contact_tool_z_plusrr():
+  set_target_payload(1.030000, [0.001000, -0.002000, 0.046000], [0.001617, 0.001617, 0.001617, 0.000000, 0.000000, 0.000000])
+  set_safety_mode_transition_hardness(1)
+  set_standard_analog_input_domain(0, 1)
+  set_standard_analog_input_domain(1, 1)
+  set_tool_analog_input_domain(0, 1)
+  set_tool_analog_input_domain(1, 1)
+  set_analog_outputdomain(0, 0)
+  set_analog_outputdomain(1, 0)
+  set_input_actions_to_default()
+  set_gravity([0.0, 0.0, 9.82])
+  step_count_e0b1e370_7161_44a1_b20f_a310d0c16259 = 0.0
+  thread Step_Counter_Thread_d2d9464f_a64f_495b_b6dd_f1c5ee95fbaf():
+    while (True):
+      step_count_e0b1e370_7161_44a1_b20f_a310d0c16259 = step_count_e0b1e370_7161_44a1_b20f_a310d0c16259 + 1.0
+      sync()
+    end
+  end
+  run Step_Counter_Thread_d2d9464f_a64f_495b_b6dd_f1c5ee95fbaf()
+  set_tool_communication(False, 115200, 0, 1, 1.5, 3.5)
+  set_tool_output_mode(0)
+  set_tool_digital_output_mode(0, 1)
+  set_tool_digital_output_mode(1, 1)
+  set_tool_voltage(0)
+  set_tcp(p[0.0,0.0,0.18,0.0,0.0,0.0])
+  global cp=p[0.22202, 0.2009, 0.11617, 2.92263, 1.15171, -0.00004]
+  global u54540u47112u51064_1=p[0.4466522589153304,6.718350525545232E-4,0.005227948325969789,-3.676613053024908E-4,-3.942143496235065E-5,1.5710283778763796]
+  global u54540u47112u51064_2=p[0.3764240558662846,0.07037334622253197,0.009167227944964051,-1.6353169469910292E-4,-1.4502000789353411E-5,1.57084311893646]
+  $ 1 "BeforeStart"
+  $ 2 "스크립트: ur_contact.script"
+  def calculate_point_to_move_towards(feature, direction, position_distance):
+    local posDir=[direction[0], direction[1], direction[2]]
+    if (norm(posDir) < 1e-6):
+      return get_target_waypoint()
+    end
+    local direction_vector_normalized=normalize(posDir)
+    local displacement_pose=p[direction_vector_normalized[0] * position_distance,direction_vector_normalized[1] * position_distance,direction_vector_normalized[2] * position_distance,0,0,0]
+    local wanted_displacement_in_base_frame=pose_sub(pose_trans(feature, displacement_pose), feature)
+    return pose_add(get_target_waypoint(), wanted_displacement_in_base_frame)
+  end
+  thread fun_thread_contact():
+    enter_critical
+    move_thread_flag = 1
+    local towardsPos=calculate_point_to_move_towards(feature, direction, position_distance)
+    movel(towardsPos, a=fun_acc/1000, v=fun_speed/1000)
+    move_thread_flag = 2
+    exit_critical
+  end
+  def contact_fun(feature, direction, position_distance,fun_speed=50,fun_acc=100):
+    global move_thread_flag=0
+
+    move_thread_flag = 0
+    move_thread_han = run fun_thread_contact()
+    while (True):
+      local targetTcpDirection=get_target_tcp_speed()
+      local stepsToRetract=tool_contact(direction=targetTcpDirection)
+      if (stepsToRetract > 0):
+        kill move_thread_han
+        stopl(3.0)
+        local backTrackMovement=get_actual_joint_positions_history(stepsToRetract)
+        local contactPose=get_forward_kin(backTrackMovement)
+        local posDir=[targetTcpDirection[0],targetTcpDirection[1],targetTcpDirection[2]]
+        local retractTo=contactPose
+        if (norm(posDir) > 1e-6):
+          local normalizedPosDir=normalize(posDir)
+          local additionalRetraction=p[normalizedPosDir[0] * 0.0, normalizedPosDir[1] * 0.0, normalizedPosDir[2] * 0.0, 0, 0, 0]
+          retractTo = pose_sub(contactPose, additionalRetraction)
+        end
+        movel(retractTo, a=3.0, v=0.1)
+        $ 5 "Until (tool_contact_detection)"
+        break
+      end
+      sleep(1.0E-10)
+      if (move_thread_flag > 1):
+        join move_thread_han
+        $ 4 "Until (distance)"
+        break
+      end
+      sync()
+    end
+  end
+  
+  def contact_fun_base(direction, position_distance,fun_speed,fun_acc):
+    contact_fun(p[0,0,0,0,0,0], direction, position_distance,fun_speed,fun_acc)
+  end
+  
+  def contact_fun_tool(direction, position_distance,fun_speed,fun_acc):
+    contact_fun(get_forward_kin(), direction, position_distance,fun_speed,fun_acc)
+  end
+  $ 3 "로봇 프로그램"
+  $ 4 "contact_fun_base([0,0,-1],100,50,100)"
+  contact_fun_base([0,0,-1],100,50,100)
+end

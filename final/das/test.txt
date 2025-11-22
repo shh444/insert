@@ -1,0 +1,6 @@
+ 프로그램
+   BeforeStart
+     스크립트: ur_contact.script
+   로봇 프로그램
+     'contact_fun_base([0,0,-1],100,30,70, True ,0)'
+     insert_fun_base([0,0,-1],20,30,70)

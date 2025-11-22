@@ -1,0 +1,165 @@
+def calculate_p(feature, direction, position_distance):
+  local posDir=[direction[0], direction[1], direction[2]]
+  if (norm(posDir) < 1e-6):
+    return get_target_waypoint()
+  end
+  local direction_vector_normalized=normalize(posDir)
+  local displacement_pose=p[direction_vector_normalized[0] * position_distance,direction_vector_normalized[1] * position_distance,direction_vector_normalized[2] * position_distance,0,0,0]
+  local wanted_displacement_in_base_frame=pose_sub(pose_trans(feature, displacement_pose), feature)
+  return pose_add(get_target_waypoint(), wanted_displacement_in_base_frame)
+end
+
+def contact_fun(feature, direction, position_distance,fun_speed=50,fun_acc=100,back_trig=False,back_dis=0):
+  global move_flag=0
+  global g_f = feature
+  global g_d= direction
+  global g_pd = position_distance/1000
+  global g_ac = fun_speed/1000
+  global g_sp = fun_acc/1000
+
+  thread fun_thread_contact():
+    enter_critical
+    move_flag = 1
+    local towardsPos=calculate_p(g_f, g_d, g_pd)
+    global tp = towardsPos
+    movel(towardsPos, a=g_ac, v=g_sp)
+    move_flag = 2
+    exit_critical
+  end
+  move_thread_han = run fun_thread_contact()
+  while (True):
+    local targetTcpDirection=get_target_tcp_speed()
+    local stepsToRetract=tool_contact(direction=targetTcpDirection)
+    if (stepsToRetract > 0):
+      kill move_thread_han
+      stopl(3.0)
+      if (back_trig==True):
+        local backTrackMovement=get_actual_joint_positions_history(stepsToRetract)
+        local contactPose=get_forward_kin(backTrackMovement)
+        local posDir=[targetTcpDirection[0],targetTcpDirection[1],targetTcpDirection[2]]
+        local retractTo=contactPose
+        if (norm(posDir) > 1e-6):
+          local normalizedPosDir=normalize(posDir)
+          local additionalRetraction=p[normalizedPosDir[0] * back_dis/1000, normalizedPosDir[1] * back_dis/1000, normalizedPosDir[2] * back_dis/1000, 0, 0, 0]
+          retractTo = pose_sub(contactPose, additionalRetraction)
+        end
+        movel(retractTo, a=0.5, v=0.1)
+      end
+      break
+    end
+    sleep(1.0E-10)
+    if (move_flag > 1):
+      join move_thread_han
+      break
+    end
+    sync()
+  end
+end
+
+def contact_fun_base(direction, position_distance,fun_speed,fun_acc,back_trig,back_dis):
+  contact_fun(p[0.0,0.0,0.0,0.0,0.0,0.0], direction, position_distance,fun_speed,fun_acc,back_trig,back_dis)
+end
+
+def contact_fun_tool(direction, position_distance,fun_speed,fun_acc,back_trig,back_dis):
+  contact_fun(get_forward_kin(), direction, position_distance,fun_speed,fun_acc,back_trig,back_dis)
+end
+
+def insert_fun(feature, direction, position_distance,fun_speed,fun_acc):
+  global move_flag=0
+  global g_f = feature
+  global g_d= direction
+  global g_pd = position_distance/1000
+  global g_ac = fun_speed/1000
+  global g_sp = fun_acc/1000
+  cu_p = get_actual_tcp_pose()
+  
+  thread fun_thread_force():
+    while(True):
+      global g_force_torque= get_tcp_force ()
+      local g_force_B=p[g_force_torque[0],g_force_torque[1],g_force_torque[2],0,0,0]
+      local g_torque_B=p[g_force_torque[3],g_force_torque[4],g_force_torque[5],0,0,0]
+      local g_tcp= get_actual_tcp_pose ()
+      local g_tcp_B=p[g_tcp[0],g_tcp[1],g_tcp[2],0,0,0]
+      global g_force_T= pose_trans ( pose_inv (g_tcp),  pose_trans (g_tcp_B, g_force_B))
+      global g_torque_T= pose_trans ( pose_inv (g_tcp),  pose_trans (g_tcp_B, g_torque_B))
+      global torq_t=[r2d(g_torque_T[0]),r2d(g_torque_T[1]),r2d(g_torque_T[2]),r2d(g_force_T[3]),r2d(g_force_T[4]),r2d(g_force_T[5])]
+      global thresh_hold = 1
+      global thresh_torque = 50
+      global t_dis = 1.4/1000
+      global t_deg = 0.7
+      
+      if (g_force_T[0]>thresh_hold):
+        global t_x=t_dis
+        global t_ry = d2r(t_deg)
+      else:
+        if (g_force_T[0]<-thresh_hold):
+          global t_x=-t_dis
+          global t_ry = d2r(-t_deg)
+        else:
+          global t_x=0
+          global t_ry = 0
+        end
+      end
+      if (g_force_T[1]>thresh_hold):
+        global t_y=t_dis
+        global t_rx = d2r(-t_deg)
+      else:
+        if (g_force_T[1]<-thresh_hold):
+          global t_y=-t_dis
+          global t_rx = d2r(t_deg)
+        else:
+          global t_y=0
+          global t_rx = 0
+        end
+      end
+      sync()
+    end
+  end
+
+  thread fun_thread_contact():
+    enter_critical
+    move_flag = 1
+    local towardsPos=calculate_p(g_f, g_d, g_pd)
+    global tp = towardsPos
+    movel(towardsPos, a=g_ac, v=g_sp)
+    move_flag = 2
+    exit_critical
+  end
+
+  move_thread_han = run fun_thread_contact()
+  thread_force = run fun_thread_force()
+
+  while (True):
+    local targetTcpDirection=get_target_tcp_speed()
+    global stepsToRetract=tool_contact(direction=targetTcpDirection)
+    global tool_move_distance = point_dist(cu_p,get_actual_tcp_pose())
+    sleep(1.0E-10)
+    if (move_flag > 1):
+      kill move_thread_han
+      kill thread_force
+      break
+    elif (tool_move_distance >= g_pd or g_force_T[2] > 50):
+      kill move_thread_han
+      kill thread_force
+      break
+    elif (stepsToRetract > 30):
+      kill move_thread_han
+      stopl(3.0)
+      local retractTo = get_actual_tcp_pose()
+      retractTo=pose_trans(retractTo,p[t_x,t_y,0,t_rx,t_ry,0])
+      movel(retractTo, a=0.007, v=0.003)
+      move_thread_han = run fun_thread_contact()
+      move_flag = 0
+    end
+    sync()
+  end
+  sleep(0.3)
+end
+
+def insert_fun_base(direction, position_distance,fun_speed,fun_acc):
+  insert_fun(p[0.0,0.0,0.0,0.0,0.0,0.0], direction, position_distance,fun_speed,fun_acc)
+end
+
+def insert_fun_tool(direction, position_distance,fun_speed,fun_acc):
+  insert_fun(get_forward_kin(), direction, position_distance,fun_speed,fun_acc)
+end

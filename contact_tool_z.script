@@ -1,0 +1,64 @@
+def contact_tool_z():
+  set_target_payload(1.030000, [0.001000, -0.002000, 0.046000], [0.001617, 0.001617, 0.001617, 0.000000, 0.000000, 0.000000])
+  set_safety_mode_transition_hardness(1)
+  set_standard_analog_input_domain(0, 1)
+  set_standard_analog_input_domain(1, 1)
+  set_tool_analog_input_domain(0, 1)
+  set_tool_analog_input_domain(1, 1)
+  set_analog_outputdomain(0, 0)
+  set_analog_outputdomain(1, 0)
+  set_input_actions_to_default()
+  set_gravity([0.0, 0.0, 9.82])
+  step_count_e0b1e370_7161_44a1_b20f_a310d0c16259 = 0.0
+  thread Step_Counter_Thread_d2d9464f_a64f_495b_b6dd_f1c5ee95fbaf():
+    while (True):
+      step_count_e0b1e370_7161_44a1_b20f_a310d0c16259 = step_count_e0b1e370_7161_44a1_b20f_a310d0c16259 + 1.0
+      sync()
+    end
+  end
+  run Step_Counter_Thread_d2d9464f_a64f_495b_b6dd_f1c5ee95fbaf()
+  set_tool_communication(False, 115200, 0, 1, 1.5, 3.5)
+  set_tool_output_mode(0)
+  set_tool_digital_output_mode(0, 1)
+  set_tool_digital_output_mode(1, 1)
+  set_tool_voltage(0)
+  set_tcp(p[0.0,0.0,0.18,0.0,0.0,0.0])
+  global cp=p[0.22202, 0.2009, 0.11617, 2.92263, 1.15171, -0.00004]
+  global u54540u47112u51064_1=p[0.4466522589153304,6.718350525545232E-4,0.005227948325969789,-3.676613053024908E-4,-3.942143496235065E-5,1.5710283778763796]
+  global u54540u47112u51064_2=p[0.3764240558662846,0.07037334622253197,0.009167227944964051,-1.6353169469910292E-4,-1.4502000789353411E-5,1.57084311893646]
+  def calculate_point_to_move_towards(feature, direction, position_distance):
+    local posDir=[direction[0], direction[1], direction[2]]
+    if (norm(posDir) < 1e-6):
+      return get_target_waypoint()
+    end
+    local direction_vector_normalized=normalize(posDir)
+    local displacement_pose=p[direction_vector_normalized[0] * position_distance,direction_vector_normalized[1] * position_distance,direction_vector_normalized[2] * position_distance,0,0,0]
+    local wanted_displacement_in_base_frame=pose_sub(pose_trans(feature, displacement_pose), feature)
+    return pose_add(get_target_waypoint(), wanted_displacement_in_base_frame)
+  end
+  $ 1 "로봇 프로그램"
+  $ 2 "MoveL"
+  $ 3 "방향: 툴 Z+"
+  global move_thread_flag_3=0
+  thread move_thread_3():
+    enter_critical
+    move_thread_flag_3 = 1
+    local towardsPos=calculate_point_to_move_towards(get_forward_kin(), [0.0,0.0,1.0], 1000.0)
+    movel(towardsPos, a=0.1, v=0.05)
+    move_thread_flag_3 = 2
+    exit_critical
+  end
+  move_thread_flag_3 = 0
+  move_thread_han_3 = run move_thread_3()
+  while (True):
+    local targetTcpDirection=get_target_tcp_speed()
+    local stepsToRetract=tool_contact(direction=targetTcpDirection)
+    if (stepsToRetract > 0):
+      kill move_thread_han_3
+      stopl(3.0)
+      $ 4 "Until (tool_contact_detection)"
+      break
+    end
+    sync()
+  end
+end

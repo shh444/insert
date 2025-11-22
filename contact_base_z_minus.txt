@@ -1,0 +1,5 @@
+ 프로그램
+   로봇 프로그램
+     MoveL
+       방향: Base 조인트 Z-
+         Until (tool_contact_detection)

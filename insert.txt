@@ -1,0 +1,57 @@
+ Program
+   BeforeStart
+     f_trig≔ True 
+     t_x≔0
+     t_y≔0
+     t_z≔0
+     t_dis≔0.0001
+     thresh_hold≔1.2
+     thresh_torque≔2
+     speed≔5
+     system_bus≔2
+     zero_ftsensor()
+     Wait: 0.5
+   Robot Program
+     'Loop'
+     cp≔get_actual_tcp_pose()
+     target_point≔pose_trans(cp, p[0,0,20/1000,0,0,0])
+     p_d≔point_dist(cp, target_point)
+     pt≔ceil(p_d*1000/(system_bus*speed/1000))
+     t_dis≔p_d/pt*10
+     j≔0
+     Loop j<pt
+       next_pose≔pose_trans(interpolate_pose(cp, target_point, j/pt),p[t_x,t_y,t_z,0,0,0])
+       target_point≔pose_trans(target_point,p[t_x,t_y,0,0,0,0])
+       cp≔pose_trans(cp,p[t_x,t_y,0,0,0,0])
+       servoj(get_inverse_kin(next_pose),t=system_bus/1000,lookahead_time=0.15,gain=150)
+       If t_z≠0
+         j≔j-15
+       Else
+         j≔j+1
+   Thread_1
+     force_torque≔get_tcp_force()
+     force_B≔p[force_torque[0],force_torque[1],force_torque[2],0,0,0]
+     torque_B≔p[force_torque[3],force_torque[4],force_torque[5],0,0,0]
+     tcp≔get_actual_tcp_pose()
+     tcp_B≔p[tcp[0],tcp[1],tcp[2],0,0,0]
+     force_T≔pose_trans(pose_inv(tcp), pose_trans(tcp_B, force_B))
+     torque_T≔pose_trans(pose_inv(tcp), pose_trans(tcp_B, torque_B))
+     torq_t≔[r2d(torque_T[0]),r2d(torque_T[1]),r2d(torque_T[2]),r2d(torque_T[3]),r2d(torque_T[4]),r2d(torque_T[5])]
+     torq_t≔[r2d(torque_T[0]),r2d(torque_T[1]),r2d(torque_T[2]),r2d(force_T[3]),r2d(force_T[4]),r2d(force_T[5])]
+     If force_T[0]>thresh_hold or torq_t[1]>thresh_torque
+       t_x≔t_dis
+     ElseIf force_T[0]<-thresh_hold or torq_t[1]<-thresh_torque
+       t_x≔-t_dis
+     Else
+       t_x≔0
+     If force_T[1]>thresh_hold or torq_t[0]<-thresh_torque
+       t_y≔t_dis
+     ElseIf force_T[1]<-thresh_hold or torq_t[0]>thresh_torque
+       t_y≔-t_dis
+     Else
+       t_y≔0
+     If force_T[2]<-thresh_hold
+       t_z≔-t_dis*30
+     Else
+       t_z≔0
+     sync()
